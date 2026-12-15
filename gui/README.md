@@ -58,6 +58,7 @@ world. Pick the scene with URL flags:
 http://localhost:1420/?mock=android,iphone            both phones connected and ready
 http://localhost:1420/?mock=resume-iphone,iphone      earlier session already backed up → Transfer
 http://localhost:1420/?mock=no-adb                    Start offers to install Android tools
+http://localhost:1420/?mock=no-iphone-driver          Start offers Apple's driver (Windows)
 http://localhost:1420/?mock=crash                     engine dies at startup
 ```
 
@@ -72,7 +73,7 @@ npx playwright install chromium     # once; or set PW_CHANNEL=chrome to use an i
 npm run screenshots                 # → gui/screenshots/NN-scene.png (+ .full.png for tall screens)
 ```
 
-44 scenes cover every state of every step in light and dark schemes and at the minimum window
+45 scenes cover every state of every step in light and dark schemes and at the minimum window
 size. Look at the PNGs after any change to a screen or to `styles.css`; they are how the design was
 reviewed, since the real window cannot be captured from an unattended session.
 

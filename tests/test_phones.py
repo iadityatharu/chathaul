@@ -83,6 +83,45 @@ class AndroidTests(unittest.TestCase):
             self.assertEqual(os.listdir(adb.pull_databases(d, "/w")), [DATED])
 
 
+class ToolTests(unittest.TestCase):
+    def test_the_apps_own_adb_is_used_on_every_system(self):
+        for system, exe, folder in (("darwin", "Contents/MacOS/chathaul-engine", "Contents/Resources"),
+                                    ("win32", "chathaul-engine.exe", ""),
+                                    ("linux", "usr/bin/chathaul-engine", "usr/lib/ChatHaul")):
+            with self.subTest(system), tempfile.TemporaryDirectory() as d:
+                d = os.path.realpath(d)
+                name = "adb.exe" if os.name == "nt" else "adb"
+                own = os.path.join(d, *folder.split("/"), "platform-tools", name)
+                os.makedirs(os.path.dirname(own))
+                with open(own, "w"):
+                    pass
+                with mock.patch.object(sys, "platform", system), mock.patch.object(sys, "frozen", True, create=True), \
+                        mock.patch.object(sys, "executable", os.path.join(d, *exe.split("/"))), \
+                        mock.patch.object(adb, "EXTRA_DIRS", []), \
+                        mock.patch.object(adb.shutil, "which", return_value="/elsewhere/adb"):
+                    self.assertEqual(os.path.normpath(adb._locate_adb()), os.path.normpath(own))
+        self.assertEqual(adb._bundled_dirs(), [])           # from source: the adb that is installed
+
+    def test_only_our_own_adb_server_is_stopped(self):
+        for running, stopped in ((True, False), (False, True)):
+            done = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with self.subTest(already_running=running), mock.patch.object(adb, "_started_server", False), \
+                    mock.patch.object(adb, "find_adb", return_value="adb"), \
+                    mock.patch.object(adb, "_server_running", return_value=running), \
+                    mock.patch.object(adb.subprocess, "run", return_value=done) as ran:
+                adb.devices()
+                adb.stop_own_server()
+                adb.stop_own_server()
+            self.assertEqual([c.args[0][1] for c in ran.call_args_list].count("kill-server"), int(stopped))
+
+    def test_missing_iphone_driver_is_noticed(self):
+        with mock.patch.object(device.socket, "create_connection", side_effect=ConnectionRefusedError), \
+                mock.patch.object(device.sys, "platform", "win32"):
+            self.assertFalse(device.driver_ready())
+        with mock.patch.object(device.sys, "platform", "darwin"):
+            self.assertTrue(device.driver_ready())
+
+
 class AppleTests(unittest.TestCase):
     def pick(self, *devices: tuple[str, str, bool]) -> str:
         async def list_devices():

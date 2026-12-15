@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { asEngineError, openExternal } from "../engine";
 import { formatBytes, useApp } from "../store";
 import type { EngineError, WaApp } from "../types";
 import { Button, Choice, ErrorNotice, Notice } from "../components/ui";
 import type { StepId } from "../components/Shell";
 
+const APPLE_DEVICES_URL = "https://support.apple.com/guide/devices-windows/mchl5ded2763/windows";
 const ADB_URL = "https://developer.android.com/tools/releases/platform-tools";
 
 export function resumeStep(stages: { android_decrypt: boolean; ios_backup: boolean; ios_restore: boolean }): StepId {
@@ -21,6 +22,14 @@ export function StartStep({ onNext }: { onNext: (step: StepId) => void }) {
   const stages = state?.stages;
   const inProgress = !!stages && (stages.android_decrypt || stages.ios_backup);
   const adbMissing = !!state && !state.adb;
+  const driverMissing = !!state && !state.iphone_driver;
+  // Whoever installs something that is missing comes back to this window: look again then.
+  useEffect(() => {
+    if (!adbMissing && !driverMissing) return;
+    const again = () => void refreshState();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [adbMissing, driverMissing, refreshState]);
   const lowDisk = !!state && state.free_bytes < 15e9;
 
   const [sure, setSure] = useState(false);
@@ -65,11 +74,24 @@ export function StartStep({ onNext }: { onNext: (step: StepId) => void }) {
         <CheckRow ok={!!state} label={state ? `Engine ${state.version} ready` : "Starting the engine"} />
         <CheckRow
           ok={!adbMissing}
-          label={adbMissing ? "Android tools (adb) not found" : "Android tools found"}
+          label={adbMissing ? "Android tools (adb) not found" : "Android tools ready"}
           action={
             adbMissing && (
               <Button kind="secondary" onClick={() => void openExternal(ADB_URL)}>
                 Get them from Google
+              </Button>
+            )
+          }
+        />
+        <CheckRow
+          ok={!driverMissing}
+          warn={driverMissing}
+          label={driverMissing ? "Apple’s iPhone driver is missing" : "iPhone tools ready"}
+          detail={driverMissing ? "Install Apple Devices, free from the Microsoft Store, and open it once. Only Apple may hand out this driver, so it cannot come with ChatHaul." : undefined}
+          action={
+            driverMissing && (
+              <Button kind="secondary" onClick={() => void openExternal(APPLE_DEVICES_URL)}>
+                Get it from Apple
               </Button>
             )
           }

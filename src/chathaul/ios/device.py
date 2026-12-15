@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import socket
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -32,6 +33,19 @@ NO_DRIVER = {
     "darwin": "macOS is not answering for USB devices. Restart the Mac and try again.",
     "linux": "the iPhone driver is not running. Install usbmuxd, then plug the iPhone in again.",
 }
+
+
+def driver_ready() -> bool:
+    """Is there something on this computer that talks to iPhones? Without it no iPhone can ever show up."""
+    if sys.platform == "darwin":
+        return True
+    try:
+        if sys.platform == "win32":
+            with socket.create_connection(("127.0.0.1", 27015), timeout=0.5):       # Apple's own service
+                return True
+        return os.path.exists("/var/run/usbmuxd")
+    except OSError:
+        return False
 
 
 def _pmd3_available() -> bool:

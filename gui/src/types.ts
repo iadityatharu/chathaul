@@ -95,6 +95,7 @@ export interface EngineState {
   log_path: string;
   free_bytes: number;
   adb: string | null;
+  iphone_driver: boolean; // false: this computer has nothing that talks to iPhones (Windows without Apple Devices)
   stages: Stages;
   raw: Record<string, unknown>;
 }

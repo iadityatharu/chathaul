@@ -5,7 +5,7 @@
 .venv/bin/ruff check src tests
 ```
 
-126 tests on 2026-12-15, all offline with made-up data. `tests/test_security.py` has one or more per security finding.
+129 tests on 2026-12-15, all offline with made-up data. `tests/test_security.py` has one or more per security finding.
 
 | Requirement | Covered by |
 |---|---|

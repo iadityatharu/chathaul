@@ -187,6 +187,7 @@ export function spawnMockEngine(h: Handlers, app: WaApp, params = new URLSearchP
           log_path: `${WORK}/engine.log`,
           free_bytes: w.free,
           adb: w.adb,
+          iphone_driver: !w.flags.has("no-iphone-driver"),
           stages: { ...w.stages },
           raw: {},
         };

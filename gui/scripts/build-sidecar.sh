@@ -15,6 +15,9 @@ else
   "$PY" -m pip install -q --only-binary :all: --require-hashes -r "$ROOT/requirements-build.lock"
 fi
 
+echo "→ Getting Google's adb …"
+"$PY" scripts/fetch-adb.py
+
 echo "→ Freezing the engine for $TRIPLE …"
 rm -rf build/pyi build/sidecar
 "$PY" -m PyInstaller --noconfirm --clean --onefile --name chathaul \

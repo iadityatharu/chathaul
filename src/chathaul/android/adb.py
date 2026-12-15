@@ -10,11 +10,13 @@ user (scoped storage restricts apps, not ADB).
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -63,7 +65,16 @@ class Device:
     model: str | None = None
 
 
-EXTRA_DIRS: list[str] = []      # e.g. a platform-tools folder the GUI downloaded
+EXTRA_DIRS: list[str] = []      # searched before the copy that comes with the desktop app
+
+
+def _bundled_dirs() -> list[str]:
+    """Where the desktop app's own adb is, seen from the frozen engine (one place per system)."""
+    if not getattr(sys, "frozen", False):
+        return []
+    here = os.path.dirname(os.path.realpath(sys.executable))
+    places = {"win32": ".", "darwin": "../Resources"}
+    return [os.path.normpath(os.path.join(here, places.get(sys.platform, "../lib/ChatHaul"), "platform-tools"))]
 
 
 @functools.lru_cache(maxsize=8)
@@ -85,7 +96,7 @@ def find_adb() -> str:
 
 def _locate_adb() -> str:
     exe_name = "adb.exe" if os.name == "nt" else "adb"
-    for d in EXTRA_DIRS:
+    for d in [*EXTRA_DIRS, *_bundled_dirs()]:
         c = os.path.join(d, exe_name)
         if os.path.isfile(c):
             return c
@@ -107,11 +118,35 @@ def _locate_adb() -> str:
     )
 
 
+_started_server = False
+
+
+def _server_running() -> bool:
+    try:
+        port = int(os.environ.get("ANDROID_ADB_SERVER_PORT", "5037"))
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except (OSError, ValueError, OverflowError):
+        return False
+
+
+def stop_own_server() -> None:
+    """adb leaves a helper running that would keep the app's files in use (Windows then cannot update or remove the
+    app). Only stopped if it was not running before us, so Android Studio and others keep theirs."""
+    global _started_server
+    if _started_server:
+        _started_server = False
+        with contextlib.suppress(AdbError, OSError, subprocess.SubprocessError):
+            subprocess.run([find_adb(), "kill-server"], capture_output=True, timeout=5)
+
+
 def run(args: list[str], *, check: bool = True, serial: str | None = None, timeout: int | None = None) -> str:
     cmd = [find_adb()]
     if serial:
         cmd += ["-s", serial]
     cmd += args
+    global _started_server
+    _started_server = _started_server or not _server_running()
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, errors="replace")
     if check and r.returncode != 0:
         raise AdbError(f"adb {' '.join(args)} failed ({r.returncode}): {r.stderr.strip() or r.stdout.strip()}")

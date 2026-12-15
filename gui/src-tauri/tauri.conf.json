@@ -38,8 +38,8 @@
       "icons/icon.ico"
     ],
     "externalBin": ["binaries/chathaul-engine"],
-    "resources": { "../../NOTICE": "NOTICE", "../../LICENSE": "LICENSE" },
-    "macOS": { "minimumSystemVersion": "12.0" },
-    "linux": { "deb": { "depends": ["adb", "usbmuxd"] } }
+    "resources": { "../../NOTICE": "NOTICE", "../../LICENSE": "LICENSE", "platform-tools/": "platform-tools/" },
+    "macOS": { "minimumSystemVersion": "12.0", "signingIdentity": "-", "hardenedRuntime": false },
+    "linux": { "deb": { "depends": ["usbmuxd"] } }
   }
 }

@@ -304,6 +304,7 @@ class Engine:
             "log_path": w.path("engine.log"),
             "free_bytes": shutil.disk_usage(w.root).free,
             "adb": adb_path,
+            "iphone_driver": device.driver_ready(),
             "business": self.business,
             "stages": {
                 # Business also needs `prepare` to have run to the end, or nothing can be converted.
@@ -596,6 +597,7 @@ def _serve(work: pipeline.Work, stdin: TextIO, transport: Transport, business_ap
         # Why the engine is leaving tells GUI lifecycle problems apart: a `shutdown` request is the app
         # closing us on purpose; a closed stdin means the window (or its page) went away without one.
         _rpc_log.info("engine stopping: %s", "shutdown requested" if engine.stop.is_set() else "stdin closed")
+        adb.stop_own_server()
         root.removeHandler(file_handler)
         file_handler.close()           # lets tests (and Windows) delete the work folder afterwards
     return 0

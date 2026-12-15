@@ -1,10 +1,13 @@
 ChatHaul
 Copyright (C) 2026 Aditya Tharu
 
-A modified version of WaBridge, Copyright (C) 2026 Parvesh Kumar
-https://github.com/Parv3sh/wabridge
+A modified version of chatHaul, Copyright (C) 2026 Parvesh Kumar
+https://github.com/Parv3sh/chatHaul
 
 Modified in December 2026: renamed, WhatsApp Business support, security fixes, wider phone support, desktop app changes.
 
 Licensed under the GNU General Public License, version 3 or later (see LICENSE). There is no warranty.
 Not affiliated with WhatsApp, Meta, Apple or Google.
+
+The desktop app comes with adb from Google's Android SDK Platform-Tools, unmodified, under the Apache License 2.0 and the other
+open-source licences in platform-tools/NOTICE.txt. adb is a separate program that ChatHaul runs.

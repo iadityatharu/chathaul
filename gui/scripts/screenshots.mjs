@@ -60,6 +60,7 @@ const progressShowing = async (page) => page.getByRole("progressbar").waitFor();
 const SCENES = [
   ["01-boot-crash", "crash", async (page) => page.getByText("couldn’t start its engine").waitFor()],
   ["02-start", "", async () => {}],
+  ["03b-start-no-iphone-driver", "no-iphone-driver", async (page) => page.getByText("iPhone driver is missing").waitFor()],
   ["03-start-no-adb", "no-adb", async (page) => page.getByText("not found").waitFor()],
   ["04-start-low-disk", "low-disk", async () => {}],
   ["05-start-resume", "resume-android", async (page) => page.getByText("partway through").waitFor()],

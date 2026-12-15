@@ -54,8 +54,8 @@ The official free path, Apple's *Move to iOS*, also works but requires a **facto
 
 ## Requirements
 
-* Python 3.10+
-* [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) (`adb`) on your PATH
+* Desktop app: nothing to install for Android or on a Mac; it comes with its own engine and `adb`.
+* Terminal version only: Python 3.10+ and [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) (`adb`) on your PATH
 * USB debugging enabled on the Android phone
 * iPhone: WhatsApp installed and activated with the same number; **"Encrypt local backup" turned off**;
   **Find My iPhone turned off** while restoring (Apple refuses the restore otherwise; turn it back on afterwards)
@@ -158,7 +158,7 @@ gui/                    Tauri 2 + React desktop app (engine runs as a sidecar)
 start.sh / start.bat    terminal launchers (Python 3.12 + hash-checked packages, no admin)
 build-app.sh            build or dev-run the desktop app
 start-ui.sh             macOS: build the desktop app if needed, then open it
-tests/                  synthetic fixtures + 126 tests, no devices required
+tests/                  synthetic fixtures + 129 tests, no devices required
 DESIGN.md               architecture, schema mapping, risks, roadmap
 ```
 

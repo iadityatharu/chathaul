@@ -10,6 +10,7 @@ if [ ! -x "$PY" ]; then
   echo "No Python venv at $ROOT/.venv. Run  ./start.sh --setup-only  in the repo root first." >&2
   exit 1
 fi
+"$PY" scripts/fetch-adb.py
 mkdir -p src-tauri/binaries
 OUT="src-tauri/binaries/chathaul-engine-$TRIPLE"
 cat > "$OUT" <<WRAP

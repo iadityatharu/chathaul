@@ -8,7 +8,7 @@ dist/
 .ruff_cache/
 .mypy_cache/
 chathaul-work/
-wabridge-work/
+chatHaul-work/
 .DS_Store
 *.crypt15
 *.crypt14

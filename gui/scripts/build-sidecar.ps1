@@ -9,6 +9,10 @@ if (-not (Test-Path $Py)) { $Py = "python" }
 Write-Host "→ Installing PyInstaller …"
 if (Get-Command uv -ErrorAction SilentlyContinue) { uv pip install --python $Py -q --only-binary :all: --require-hashes -r "$Root\requirements-build.lock" } else { & $Py -m pip install -q --only-binary :all: --require-hashes -r "$Root\requirements-build.lock" }
 
+Write-Host "→ Getting Google's adb …"
+& $Py scripts\fetch-adb.py win
+if ($LASTEXITCODE -ne 0) { exit 1 }
+
 Write-Host "→ Freezing the engine for $Triple …"
 Remove-Item -Recurse -Force build\pyi, build\sidecar -ErrorAction SilentlyContinue
 & $Py -m PyInstaller --noconfirm --clean --onefile --name chathaul `

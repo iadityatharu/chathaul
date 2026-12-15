@@ -40,7 +40,8 @@ stale() {
 is_frozen() { file -b "$ENGINE" 2>/dev/null | grep -q '^Mach-O'; }
 
 need_engine=0 need_app=0
-if ! is_frozen || stale "$ENGINE" src/chathaul pyproject.toml requirements.lock requirements-build.lock gui/scripts/build-sidecar.sh; then
+if ! is_frozen || stale "$ENGINE" src/chathaul pyproject.toml requirements.lock requirements-build.lock gui/scripts/build-sidecar.sh gui/scripts/fetch-adb.py \
+    || [ ! -x gui/src-tauri/platform-tools/adb ]; then
   need_engine=1
 fi
 if [ "$need_engine" = 1 ] || stale "$BIN" "$ENGINE" gui/src gui/index.html gui/package-lock.json gui/vite.config.ts \

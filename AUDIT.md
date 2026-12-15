@@ -1,9 +1,9 @@
-# Audit: can WaBridge move WhatsApp Business?
+# Audit: can chatHaul move WhatsApp Business?
 
-> Written when this project was still called WaBridge; names and paths are as they were then.
+> Written when this project was still called chatHaul; names and paths are as they were then.
 
 Audited 2026-12-15 at commit `f7e1576`, by reading all engine code and checking the connected phones and the copied
-backup. Nothing was written to either phone. File references are to the engine in `src/wabridge/`.
+backup. Nothing was written to either phone. File references are to the engine in `src/chatHaul/`.
 
 ## Verified environment
 
@@ -14,7 +14,7 @@ backup. Nothing was written to either phone. File references are to the engine i
 | iPhone apps | WhatsApp Business **and regular WhatsApp**, both 26.48.76 | `ideviceinstaller list` |
 | iPhone storage used | 38.4 GB | `com.apple.disk_usage` |
 | Mac free space | about 21 GB | `df` |
-| Android backup | 17 encrypted files, all crypt14; 2.3 GB media | `wabridge business validate-backup` |
+| Android backup | 17 encrypted files, all crypt14; 2.3 GB media | `chatHaul business validate-backup` |
 | Backup integrity | 17 of 17 intact and identical to the files on the phone | MD5 trailer, SHA-256 over adb |
 
 ## How it works
