@@ -35,6 +35,23 @@ NO_DRIVER = {
 }
 
 
+# Every part of pymobiledevice3 this file uses. They are loaded on first use, so a part missing from the packaged app
+# would otherwise only show once a phone is plugged in.
+PARTS = (
+    "pymobiledevice3",
+    "pymobiledevice3.lockdown",
+    "pymobiledevice3.services.mobilebackup2",
+    "pymobiledevice3.usbmux",
+)
+
+
+def load_everything() -> None:
+    import importlib
+
+    for name in PARTS:
+        importlib.import_module(name)
+
+
 def driver_ready() -> bool:
     """Is there something on this computer that talks to iPhones? Without it no iPhone can ever show up."""
     if sys.platform == "darwin":

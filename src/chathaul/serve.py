@@ -241,6 +241,9 @@ class Engine:
             return
         if cmd not in _UNAUDITED:
             _rpc_log.info("\u2190 %s %s", rid, cmd)
+        if cmd == "selftest":           # answered before the next line is read, so the end of input cannot cut it off
+            self._run(rid, cmd, fn, args)
+            return
         threading.Thread(target=self._run, args=(rid, cmd, fn, args), daemon=True).start()
 
     def _run(self, rid: str, cmd: str, fn, args: dict) -> None:
@@ -287,6 +290,11 @@ class Engine:
     def cmd_ping(self, rep: Reporter) -> dict:
         return {"version": __version__, "python": sys.version.split()[0], "platform": sys.platform,
                 "work": self.work.root, "pid": os.getpid()}
+
+    def cmd_selftest(self, rep: Reporter) -> dict:
+        """Used by the build scripts: is everything the phone steps need inside the packaged engine?"""
+        device.load_everything()
+        return {"parts": len(device.PARTS)}
 
     def cmd_state(self, rep: Reporter) -> dict:
         w = self.work

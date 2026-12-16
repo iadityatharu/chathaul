@@ -27,7 +27,8 @@ export function IPhoneStep({ onNext }: { onNext: () => void }) {
   // The generic "no iPhone" message also says "tap Trust"; only a real pairing failure is a warning.
   const pairingProblem = !connected && !!devices?.iphone_error && /pair/i.test(devices.iphone_error);
 
-  const needsAction = !connected && !!devices?.iphone_error && /several iphones|another apple|driver is not running|restart the mac/i.test(devices.iphone_error);
+  // Anything but the ordinary "No iPhone found over USB. Unlock it …" is worth reading.
+  const needsAction = !connected && !!devices?.iphone_error && !/^no iphone found over usb\./i.test(devices.iphone_error);
 
   const lamp: LampState = !devices ? "wait" : connected ? (encrypted ? "warn" : "ok") : pairingProblem || needsAction ? "warn" : "wait";
   const title = connected ? phone!.name || "iPhone" : "Waiting for the iPhone";

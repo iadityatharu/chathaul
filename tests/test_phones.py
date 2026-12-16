@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import sys
 import tempfile
@@ -113,6 +114,13 @@ class ToolTests(unittest.TestCase):
                 adb.stop_own_server()
                 adb.stop_own_server()
             self.assertEqual([c.args[0][1] for c in ran.call_args_list].count("kill-server"), int(stopped))
+
+    @unittest.skipUnless(device._pmd3_available(), "pymobiledevice3 not installed")
+    def test_selftest_covers_every_part_we_use(self):
+        with open(device.__file__, encoding="utf-8") as fh:
+            used = set(re.findall(r"from (pymobiledevice3[\w.]*) import", fh.read()))
+        self.assertEqual(set(device.PARTS), used)
+        device.load_everything()
 
     def test_missing_iphone_driver_is_noticed(self):
         with mock.patch.object(device.socket, "create_connection", side_effect=ConnectionRefusedError), \

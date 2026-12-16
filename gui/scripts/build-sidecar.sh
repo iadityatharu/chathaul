@@ -23,7 +23,7 @@ rm -rf build/pyi build/sidecar
 "$PY" -m PyInstaller --noconfirm --clean --onefile --name chathaul \
   --paths "$ROOT/src" \
   --collect-submodules chathaul \
-  --collect-all pymobiledevice3 \
+  --collect-all pymobiledevice3 --recursive-copy-metadata pymobiledevice3 \
   --hidden-import cryptography.hazmat.primitives.ciphers.aead \
   --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython \
   --distpath build/sidecar --workpath build/pyi --specpath build \
@@ -37,11 +37,11 @@ fi
 echo "→ Smoke test …"
 for APP in regular business; do
   WORK="$(mktemp -d)"
-  SMOKE="$(printf '{"id":"1","cmd":"ping"}\n{"id":"2","cmd":"shutdown"}\n' | build/sidecar/chathaul serve --app "$APP" --work "$WORK" 2>&1 || true)"
+  SMOKE="$(printf '{"id":"1","cmd":"selftest"}\n' | build/sidecar/chathaul serve --app "$APP" --work "$WORK" 2>&1 || true)"
   rm -rf "$WORK"
   case "$SMOKE" in
-    *'"type": "hello"'*) echo "   $APP engine answers: ok" ;;
-    *) echo "   FAILED — the frozen $APP engine did not start:"; echo "$SMOKE" | head -20; exit 1 ;;
+    *'"parts":'*) echo "   $APP engine answers: ok" ;;
+    *) echo "   FAILED — the frozen $APP engine is not complete:"; echo "$SMOKE" | head -20; exit 1 ;;
   esac
 done
 
