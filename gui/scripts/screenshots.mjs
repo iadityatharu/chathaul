@@ -55,6 +55,20 @@ const verify = async (page) => {
   await convertAndRestore(page);
   await page.getByText("Restore finished").waitFor({ timeout: 30_000 });
 };
+const repair = async (page) => {
+  await page.getByRole("button", { name: "Repair message order" }).click();
+  await page.getByText("ready", { exact: false }).first().waitFor();
+};
+const repairCheck = async (page) => {
+  await repair(page);
+  await page.getByLabel("Find My iPhone is off").check();
+  await page.getByRole("button", { name: "Back up and check the order" }).click();
+};
+const repairRestore = async (page) => {
+  await repairCheck(page);
+  await page.getByLabel(/Type RESTORE MY IPHONE/).fill("RESTORE MY IPHONE");
+  await page.getByRole("button", { name: "Put the repaired chats on the iPhone" }).click();
+};
 const progressShowing = async (page) => page.getByRole("progressbar").waitFor();
 
 const SCENES = [
@@ -190,6 +204,17 @@ const SCENES = [
   ["43-business-transfer", "resume-iphone,iphone", async (page) => (await business(page), toTransfer(page))],
   ["44-business-verify", "resume-iphone,iphone&speed=0", async (page) => (await business(page), verify(page))],
   ["45-business-old-backup", "resume-iphone,iphone,old-backup&speed=0", async (page) => (await business(page), await convertAndRestore(page), page.getByRole("button", { name: "Back up the iPhone again" }).waitFor())],
+  ["50-repair", "iphone", repair],
+  ["51-repair-waiting", "", async (page) => (await page.getByRole("button", { name: "Repair message order" }).click(), page.getByText("Waiting for the iPhone").waitFor())],
+  ["52-repair-progress", "iphone&speed=150", async (page) => (await repairCheck(page), page.getByText("%").waitFor())],
+  ["53-repair-confirm", "iphone&speed=0", async (page) => (await repairCheck(page), page.getByText("188 chats are back in order").waitFor())],
+  ["54-repair-nothing", "iphone,order-ok&speed=0", async (page) => (await repairCheck(page), page.getByText("Nothing to repair").waitFor())],
+  ["55-repair-done", "iphone&speed=0", async (page) => (await repairRestore(page), page.getByText("Restore finished").waitFor())],
+  ["56-repair-find-my", "iphone,find-my&speed=0", async (page) => (await repairRestore(page), page.getByText("because Find My iPhone is on").waitFor())],
+  ["58-business-repair-labels", "iphone&speed=0", async (page) => (await business(page), await repairCheck(page), page.getByText("16 added").waitFor())],
+  ["59-repair-resume", "iphone,repair-ready", async (page) => (await repair(page), page.getByText("A finished repair is waiting").waitFor())],
+  ["60-repair-refused", "iphone,restore-refused&speed=0", async (page) => (await repairRestore(page), page.getByRole("button", { name: "Restart the iPhone" }).waitFor())],
+  ["57-business-repair-done", "iphone&speed=0", async (page) => (await business(page), await repairRestore(page), page.getByText("Restore finished").waitFor())],
   ["34-start-min-window", "", async () => {}, { viewport: { width: 880, height: 600 } }],
   ["35-android-fetched-min-window", "android", fetched, { viewport: { width: 880, height: 600 } }],
 ];

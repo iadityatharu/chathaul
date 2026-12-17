@@ -40,7 +40,7 @@ NO_DRIVER = {
 PARTS = (
     "pymobiledevice3",
     "pymobiledevice3.lockdown",
-    "pymobiledevice3.services.mobilebackup2",
+    "pymobiledevice3.services.mobilebackup2", "pymobiledevice3.services.diagnostics",
     "pymobiledevice3.usbmux",
 )
 
@@ -290,6 +290,25 @@ def backup(backup_dir: str, udid: str | None = None, progress: Progress | None =
     if not os.path.isfile(os.path.join(out, "Manifest.db")):
         raise DeviceError(f"Backup finished but {out}/Manifest.db is missing")
     return out
+
+
+def restart(udid: str | None = None) -> None:
+    """Restart the iPhone. After a failed restore iOS can keep its "Restore in Progress" screen up, ignore the side
+    button and refuse every further restore (seen on iOS 27.2.1, 2026-12-16); this cleared it. Erases nothing."""
+    async def go():
+        from pymobiledevice3.services.diagnostics import DiagnosticsService  # type: ignore
+
+        lockdown = await _connect(udid)
+        try:
+            svc = DiagnosticsService(lockdown)
+            try:
+                await _aw(svc.restart())
+            finally:
+                await _close_svc(svc)
+        finally:
+            await _close(lockdown)
+
+    _run(go())
 
 
 def restore(backup_dir: str, udid: str | None = None, *, system: bool = False, reboot: bool = True,

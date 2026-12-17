@@ -3,8 +3,9 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useApp } from "../store";
 import { Button } from "./ui";
 
-export type StepId = "start" | "android" | "iphone" | "transfer" | "done";
-export const STEPS: { id: StepId; label: string }[] = [
+export type StepId = "start" | "android" | "iphone" | "transfer" | "done" | "repair";
+type Station = { id: StepId; label: string };
+export const STEPS: Station[] = [
   { id: "start", label: "Start" },
   { id: "android", label: "Android" },
   { id: "iphone", label: "iPhone" },
@@ -12,9 +13,11 @@ export const STEPS: { id: StepId; label: string }[] = [
   { id: "done", label: "Done" },
 ];
 
-export function stepIndex(id: StepId): number {
-  return STEPS.findIndex((s) => s.id === id);
-}
+/** Repairing an earlier transfer is its own short line, off the Start screen. */
+const REPAIR_STEPS: Station[] = [
+  { id: "start", label: "Start" },
+  { id: "repair", label: "Repair" },
+];
 
 /**
  * The window: title strip, the transit line on the left, the current screen, and the console
@@ -24,7 +27,8 @@ export function stepIndex(id: StepId): number {
  */
 export function Shell({ step, children }: { step: StepId; children: ReactNode }) {
   const { activity, consoleOpen, setConsoleOpen, client, app, appName } = useApp();
-  const current = stepIndex(step);
+  const steps = step === "repair" ? REPAIR_STEPS : STEPS;
+  const current = steps.findIndex((s) => s.id === step);
   return (
     <div className={`shell${consoleOpen ? " shell-console" : ""}`}>
       <header className="titlebar">
@@ -39,7 +43,7 @@ export function Shell({ step, children }: { step: StepId; children: ReactNode })
 
       <nav className="rail" aria-label="Progress">
         <ol className="line">
-          {STEPS.map((s, i) => {
+          {steps.map((s, i) => {
             const state = i < current ? "done" : i === current ? "current" : "todo";
             const spanFill = i === current && activity && activity.pct !== null ? activity.pct : i < current ? 100 : 0;
             const spanBusy = i === current && activity && activity.pct === null;
@@ -49,7 +53,7 @@ export function Shell({ step, children }: { step: StepId; children: ReactNode })
                   <span className="station-dot" />
                 </span>
                 <span className="station-label">{s.label}</span>
-                {i < STEPS.length - 1 && (
+                {i < steps.length - 1 && (
                   <span className={`span${spanBusy ? " span-busy" : ""}`} aria-hidden="true">
                     <span className="span-fill" style={{ height: `${spanFill}%` }} />
                   </span>

@@ -157,14 +157,16 @@ class ChatStorageWriterTests(unittest.TestCase):
         self.assertEqual(pk["WAGroupMember"], conn.execute("SELECT COUNT(*) FROM ZWAGROUPMEMBER").fetchone()[0])
         ents = {r[0] for r in conn.execute("SELECT DISTINCT Z_ENT FROM ZWAMESSAGE")}
         self.assertEqual(ents, {7})
-        # ZSORT strictly increasing, no duplicates
-        sorts = [r[0] for r in conn.execute("SELECT ZSORT FROM ZWAMESSAGE ORDER BY Z_PK")]
-        self.assertEqual(len(sorts), len(set(sorts)))
+        # ZSORT counts 1…n in every chat, and the chat's counter is the next number, as WhatsApp does it
+        for spk, counter in conn.execute("SELECT Z_PK, ZMESSAGECOUNTER FROM ZWACHATSESSION").fetchall():
+            sorts = [r[0] for r in conn.execute("SELECT ZSORT FROM ZWAMESSAGE WHERE ZCHATSESSION=? ORDER BY ZSORT",
+                                                (spk,))]
+            self.assertEqual(sorts, list(range(1, counter)))
         # group session
         g = conn.execute("SELECT * FROM ZWACHATSESSION WHERE ZCONTACTJID=?", (fixtures.GROUP,)).fetchone()
         self.assertEqual(g["ZSESSIONTYPE"], 1)
         self.assertEqual(g["ZPARTNERNAME"], "Family")
-        self.assertEqual(g["ZMESSAGECOUNTER"], 3)
+        self.assertEqual(g["ZMESSAGECOUNTER"], 4)          # 3 messages, so the next one is number 4
         self.assertIsNotNone(g["ZGROUPINFO"])
         self.assertIsNotNone(g["ZLASTMESSAGE"])
         # incoming group message links to a member row with resolved LID
@@ -247,10 +249,11 @@ class ChatStorageWriterTests(unittest.TestCase):
         w.finalize()
         conn = sqlite3.connect(self.cs)
         self.assertEqual(conn.execute("SELECT ZLASTMESSAGE FROM ZWACHATSESSION WHERE Z_PK=1").fetchone()[0], 1)
-        rows = conn.execute("SELECT ZMESSAGEDATE FROM ZWAMESSAGE ORDER BY ZSORT").fetchall()
+        rows = conn.execute("SELECT ZMESSAGEDATE FROM ZWAMESSAGE WHERE ZCHATSESSION=1 ORDER BY ZSORT").fetchall()
         dates = [r[0] for r in rows]
         self.assertEqual(dates, sorted(dates))                       # ZSORT follows chronology
-        self.assertEqual(conn.execute("SELECT MAX(ZSORT), COUNT(*) FROM ZWAMESSAGE").fetchone(), (11, 11))
+        self.assertEqual(conn.execute("SELECT MAX(ZSORT) + 1 FROM ZWAMESSAGE WHERE ZCHATSESSION=1").fetchone(),
+                         conn.execute("SELECT ZMESSAGECOUNTER FROM ZWACHATSESSION WHERE Z_PK=1").fetchone())
         conn.close()
 
     def test_media_filenames_do_not_collide(self):

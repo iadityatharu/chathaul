@@ -316,6 +316,177 @@ class WorkflowTests(Base):
         conn.close()
         self.assertTrue(business.validate_conversion(self.work, out=self.out))
 
+    def whatsapp_receives(self, db: str, text: str, date: float) -> None:
+        """What WhatsApp does with a new message: it gets the chat's counter as its number."""
+        conn = sqlite3.connect(db)
+        pk = conn.execute("SELECT MAX(Z_PK) + 1 FROM ZWAMESSAGE").fetchone()[0]
+        conn.execute("INSERT INTO ZWAMESSAGE (Z_PK, Z_ENT, Z_OPT, ZISFROMME, ZMESSAGETYPE, ZSORT, ZCHATSESSION, "
+                     "ZMESSAGEDATE, ZSTANZAID, ZTEXT) SELECT ?, 7, 1, 0, 0, ZMESSAGECOUNTER, 1, ?, ?, ? "
+                     "FROM ZWACHATSESSION WHERE Z_PK=1", (pk, date, text, text))
+        conn.execute("UPDATE ZWACHATSESSION SET ZMESSAGECOUNTER=ZMESSAGECOUNTER+1, ZLASTMESSAGE=? WHERE Z_PK=1", (pk,))
+        conn.execute("UPDATE Z_PRIMARYKEY SET Z_MAX=? WHERE Z_NAME='WAMessage'", (pk,))
+        conn.commit()
+        conn.close()
+
+    def chat(self, db: str) -> list[str]:
+        conn = sqlite3.connect(db)
+        try:
+            return [r[0] for r in conn.execute("SELECT ZSTANZAID FROM ZWAMESSAGE WHERE ZCHATSESSION=1 ORDER BY ZSORT")]
+        finally:
+            conn.close()
+
+    def test_new_message_lands_at_the_end_of_a_converted_chat(self):
+        self.to_converted()
+        db = self.work.path("convert", "ChatStorage.sqlite")
+        self.whatsapp_receives(db, "NEW", 900000000.0)
+        self.assertEqual(self.chat(db)[-1], "NEW")
+
+    def test_repair_order(self):
+        self.to_converted()
+        db = self.work.path("convert", "ChatStorage.sqlite")
+        conn = sqlite3.connect(db)              # number it the way ChatHaul did before 2026-12-16
+        for i, (pk,) in enumerate(conn.execute("SELECT Z_PK FROM ZWAMESSAGE ORDER BY ZMESSAGEDATE, Z_PK").fetchall()):
+            conn.execute("UPDATE ZWAMESSAGE SET ZSORT=? WHERE Z_PK=?", (i + 100, pk))
+        conn.execute("UPDATE ZWACHATSESSION SET ZMESSAGECOUNTER="
+                     "(SELECT COUNT(*) FROM ZWAMESSAGE m WHERE m.ZCHATSESSION=ZWACHATSESSION.Z_PK)")
+        conn.commit()
+        conn.close()
+        self.assertFalse(business.validate_conversion(self.work, out=self.out))     # now refused before any restore
+        self.whatsapp_receives(db, "NEW1", 900000000.0)
+        self.whatsapp_receives(db, "NEW2", 900000100.0)
+        self.assertNotEqual(self.chat(db)[-2:], ["NEW1", "NEW2"])                   # the reported fault
+        shutil.copyfile(db, self.phone.cs)
+        business.backup_iphone(self.work, out=self.out)
+
+        self.assertGreater(business.repair_order(self.work, out=self.out), 0)
+        before, after = sqlite3.connect(self.phone.cs), sqlite3.connect(db)
+        cols = [r[1] for r in before.execute("PRAGMA table_info(ZWAMESSAGE)") if r[1] != "ZSORT"]
+        sql = f"SELECT {', '.join(cols)} FROM ZWAMESSAGE ORDER BY Z_PK"
+        self.assertEqual(before.execute(sql).fetchall(), after.execute(sql).fetchall())     # only the numbers changed
+        before.close()
+        after.close()
+        self.whatsapp_receives(db, "NEW3", 900000200.0)
+        self.assertEqual(self.chat(db)[-3:], ["NEW1", "NEW2", "NEW3"])
+
+        self.assertGreater(business.repair_order(self.work, out=self.out), 0)       # can be run again
+        self.run_confirmed(business.migrate, pipeline.RESTORE_PHRASE)
+        self.assertEqual(len(self.phone.restored), 1)
+
+    def test_repair_leaves_a_healthy_iphone_alone(self):
+        self.prepare()
+        business.backup_iphone(self.work, out=self.out)
+        self.assertEqual(business.repair_order(self.work, out=self.out), 0)
+        self.assertNotIn("validated", self.work.state)
+        self.assertNotIn("convert", self.work.state)
+
+    def labelled_phones(self):
+        """Both phones have labels, and the iPhone has the whole history with the old, wrong numbering."""
+        self.to_converted()
+        db = self.work.path("convert", "ChatStorage.sqlite")
+        conn = sqlite3.connect(db)
+        conn.execute("INSERT INTO Z_METADATA VALUES (1, 'UUID-1', NULL)")
+        conn.execute("UPDATE ZWACHATSESSION SET ZMESSAGECOUNTER=1")
+        conn.commit()
+        conn.close()
+        shutil.copyfile(db, self.phone.cs)
+        fixtures.add_android_labels(self.work.msgstore_db)
+        real_backup = device.backup
+        ldb = os.path.join(self.d, "iphone-labels.sqlite")
+        fixtures.make_labels(ldb, "UUID-1")
+
+        def backup(*a, **kw):
+            folder = real_backup(*a, **kw)
+            with iosbackup.Backup(folder) as b:
+                b.put(business.DOMAIN, "Labels.sqlite", ldb)
+                b.put("CameraRollDomain", "Media/photo.jpg", ldb)
+            return folder
+
+        p = mock.patch.object(device, "backup", backup)
+        p.start()
+        self.addCleanup(p.stop)
+        shutil.rmtree(self.work.path("ios_backup_pristine"))        # the way back is the first backup in the folder
+        business.backup_iphone(self.work, out=self.out)
+
+    def test_repair_adds_the_labels_and_keeps_the_ones_on_the_iphone(self):
+        self.labelled_phones()
+        self.assertGreater(business.repair_order(self.work, out=self.out), 0)
+        conn = sqlite3.connect(self.work.path("convert", "Labels.sqlite"))
+        got = conn.execute("SELECT l.ZNAME, l.ZCOLORID, p.ZCONTACTJID, p.ZENTITYKEY FROM ZWASMBLABEL l "
+                           "JOIN Z_1PROXIES j ON j.Z_1LABELS=l.Z_PK "
+                           "JOIN ZWASMBLABELEDENTITYPROXY p ON p.Z_PK=j.Z_2PROXIES").fetchall()
+        self.assertEqual(sorted(r[:3] for r in got), [
+            ("New leads", 3, fixtures.GROUP), ("New leads", 3, fixtures.ALICE),     # same label, other spelling
+            ("Paid", 4, fixtures.ALICE)])                                           # Bob has no chat of his own
+        names = [r[0] for r in conn.execute("SELECT ZNAME FROM ZWASMBLABEL ORDER BY Z_PK")]
+        self.assertEqual(names, ["\u200eUnread", "New leads", "Paid", "Nobody"])
+        self.assertEqual(conn.execute("SELECT Z_NAME, Z_MAX FROM Z_PRIMARYKEY").fetchall(),
+                         [("WASMBLabel", 4), ("WASMBLabeledEntityProxy", 2)])
+        conn.close()
+        chats = sqlite3.connect(self.work.path("convert", "ChatStorage.sqlite"))
+        for _n, _c, jid, key in got:
+            pk = chats.execute("SELECT Z_PK FROM ZWACHATSESSION WHERE ZCONTACTJID=?", (jid,)).fetchone()[0]
+            self.assertEqual(key, f"x-coredata://UUID-1/WAChatSession/p{pk}")
+        chats.close()
+
+    def test_repair_restores_only_whatsapp_business(self):
+        self.labelled_phones()
+        business.repair_order(self.work, out=self.out)
+        sent = {}
+
+        def restore(root, udid=None, **kw):
+            with iosbackup.Backup(os.path.join(root, UDID)) as b:
+                sent["domains"] = {r[0] for r in b.conn.execute("SELECT DISTINCT domain FROM Files")}
+                for name in ("ChatStorage.sqlite", "Labels.sqlite"):
+                    sent[name] = pipeline.files.sha256(b.blob_path(b.get(business.DOMAIN, name).file_id))
+                    wal = b.get(business.DOMAIN, name + "-wal")
+                    self.assertEqual(os.path.getsize(b.blob_path(wal.file_id)), 0)
+        with mock.patch.object(device, "restore", restore):
+            self.run_confirmed(business.migrate, pipeline.RESTORE_PHRASE)
+        self.assertEqual(sent.pop("domains"), {business.DOMAIN})
+        for name, digest in sent.items():
+            self.assertEqual(digest, pipeline.files.sha256(self.work.path("convert", name)))
+        with iosbackup.Backup(self.work.state["ios_backup"]["pristine"]) as b:      # the way back stays complete
+            self.assertIsNotNone(b.get("CameraRollDomain", "Media/photo.jpg"))
+        self.assertIsNone(pipeline.finished_repair(self.work))
+
+    def test_failed_restore_can_be_tried_again_without_a_new_backup(self):
+        self.labelled_phones()
+        business.repair_order(self.work, out=self.out)
+        with mock.patch.object(device, "restore", side_effect=RuntimeError("the device reported an error")), \
+                self.assertRaises(RuntimeError):
+            self.run_confirmed(business.migrate, pipeline.RESTORE_PHRASE)
+        again = business.open_work(self.work.root)                  # also after ChatHaul was closed
+        self.assertEqual(pipeline.finished_repair(again)["labelled"], 2)
+        self.work = again
+        self.run_confirmed(business.migrate, pipeline.RESTORE_PHRASE)
+        self.assertEqual(len(self.phone.restored), 1)
+
+    def test_changed_labels_are_not_restored(self):
+        self.labelled_phones()
+        business.repair_order(self.work, out=self.out)
+        with open(self.work.path("convert", "Labels.sqlite"), "ab") as fh:
+            fh.write(b"x")
+        with self.assertRaisesRegex(pipeline.PipelineError, "labels changed"):
+            self.run_confirmed(business.migrate, pipeline.RESTORE_PHRASE)
+        self.assertEqual(self.phone.restored, [])
+
+    def test_old_chats_join_the_ones_of_a_new_business_login(self):
+        """The iPhone is logged in with another number and has its own chats: both sets must be there, in order."""
+        conn = sqlite3.connect(self.phone.cs)
+        conn.execute("UPDATE ZWACHATSESSION SET ZCONTACTJID='61499999999@s.whatsapp.net', ZPARTNERNAME='New customer'")
+        conn.execute("UPDATE ZWAMESSAGE SET ZSTANZAID='OWN1', ZTEXT='first message of the new business'")
+        conn.commit()
+        conn.close()
+        self.to_converted()
+        self.assertTrue(business.validate_conversion(self.work, out=self.out), self.text)
+        db = sqlite3.connect(self.work.path("convert", "ChatStorage.sqlite"))
+        self.assertEqual(db.execute("SELECT s.ZPARTNERNAME, m.ZTEXT FROM ZWAMESSAGE m JOIN ZWACHATSESSION s "
+                                    "ON s.Z_PK=m.ZCHATSESSION WHERE m.ZSTANZAID='OWN1'").fetchall(),
+                         [("New customer", "first message of the new business")])
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM ZWACHATSESSION").fetchone()[0], 3)   # plus Alice and the group
+        self.assertEqual(db.execute(chatstorage.WRONG_ORDER).fetchall(), [])
+        db.close()
+
     def test_dry_run_changes_nothing(self):
         self.prepare()
         business.backup_iphone(self.work, out=self.out)

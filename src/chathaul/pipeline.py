@@ -24,13 +24,14 @@ import json
 import logging
 import os
 import shutil
+import tempfile
 import time
 from collections.abc import Callable
 
 from . import files
 from .android import adb, crypt15, msgstore
 from .ios import backup as iosbackup
-from .ios import chatstorage, device, validate
+from .ios import chatstorage, device, labels, validate
 from .reporting import emit_data, progress_callback
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,8 @@ ROLLBACK_PHRASE = "ROLL BACK MY IPHONE"
 CLEAN_PHRASE = "DELETE MY DATA"
 
 # Everything personal a migration leaves behind. TMP_PREFIX folders only survive a crash.
-DATA_DIRS = ("android", "ios_backup", "ios_backup_pristine", "ios_source", "ios_verify", "convert")
+DATA_DIRS = ("android", "ios_backup", "ios_backup_pristine", "ios_source", "ios_verify", "ios_part", "ios_saved",
+             "convert")
 DATA_FILES = ("state.json", "key.txt", "wizard.log")
 TMP_PREFIX = ".chathaul-"
 
@@ -209,7 +211,7 @@ def ios_backup(work: Work, *, udid: str | None = None, out: Log = print) -> str:
     prog = progress_callback(out, "ios_backup")
 
     _remove_previous_backup(work)
-    for stale in ("convert", "validated", "inject"):        # all of it was built on the previous backup
+    for stale in ("convert", "validated", "inject", "ios_restore"):        # all of it was built on the previous backup
         work.state.pop(stale, None)
     work.save()
     folder = device.backup(work.backup_root, udid=udid, progress=prog)
@@ -394,6 +396,89 @@ def convert(work: Work, *, backup_folder: str | None = None, contacts_vcf: str |
     return rep
 
 
+def repair_order(work: Work, *, add_labels: bool = False, out: Log = print) -> int:
+    """For iPhones that got their chats from a ChatHaul before 2026-12-16, which numbered messages across all chats
+    instead of per chat, so new messages land among the old ones. Needs only a current iPhone backup: everything
+    received since the transfer stays, and no Android phone is involved. Changes no phone; the usual inject and
+    restore put the result on the iPhone. Returns the number of repaired chats; with 0 there is nothing to restore."""
+    ib = work.state.get("ios_backup", {})
+    source = os.path.join(ib.get("source_dir") or "", iosbackup.CHATSTORAGE)
+    if not ib.get("source_dir") or not os.path.isfile(source) or ib.get("domain") != _domain(work):
+        raise PipelineError("Back up the iPhone first.")
+    _check_inside_work(work, ib["source_dir"])
+    schema = validate.check_schema(source)
+    if not schema.ok:
+        raise PipelineError("This version of WhatsApp stores chats in a way ChatHaul does not support: "
+                            + "; ".join(schema.errors))
+    for stale in ("convert", "validated", "inject", "ios_restore"):
+        work.state.pop(stale, None)
+    work.save()
+    out("→ Checking the order of the messages …")
+    shutil.rmtree(work.convert_dir, ignore_errors=True)
+    shutil.copytree(ib["source_dir"], work.convert_dir)
+    db = work.path("convert", iosbackup.CHATSTORAGE)
+    w = chatstorage.Writer(db)
+    chats = w.renumber_sort()
+    w.finalize()
+    added = _merge_labels(work, db, out) if add_labels else None
+    if not chats and not added:
+        out("  every chat is in the right order, so there is nothing to repair")
+        return 0
+    errors = validate.check_structure(db).errors + validate.check_preserved(source, db).errors
+    if errors:
+        raise PipelineError("The repair did not pass its checks, so it cannot be restored. The iPhone was not changed. "
+                            + "; ".join(errors))
+    report = work.path("convert", "report.json")
+    files.write_private(report, json.dumps({"media_jobs": []}))         # the media is in the backup already
+    out(f"  {chats} chats put back in order; no message was added, changed or removed")
+    work.save(convert={"chatstorage": db, "backup_folder": ib["folder"], "domain": ib["domain"], "messages": 0,
+                       "media_jobs": 0, "repaired_chats": chats, **({"labels": added} if added else {})},
+              validated={"sha256": files.sha256(db), "report_sha256": files.sha256(report)})
+    return chats
+
+
+def finished_repair(work: Work) -> dict | None:
+    """What `repair_order` left ready to restore, so a failed restore can be tried again without a new backup."""
+    conv = work.state.get("convert", {})
+    folder = conv.get("backup_folder")
+    restored = work.state.get("ios_restore", {}).get("repair")
+    if "repaired_chats" not in conv or not work.state.get("validated") or restored:
+        return None
+    if not folder or not os.path.isfile(os.path.join(folder, "Manifest.db")):
+        return None
+    added = conv.get("labels") or {}
+    return {"chats": conv["repaired_chats"], "labels": added.get("labels", 0), "labelled": added.get("assignments", 0),
+            "taken": work.state.get("ios_backup", {}).get("taken")}
+
+
+def _merge_labels(work: Work, db: str, out: Log) -> dict | None:
+    """Put the Android phone's labels into a copy of the iPhone's label database. None if there is nothing to add."""
+    wanted = msgstore.load_labels(work.msgstore_db) if os.path.isfile(work.msgstore_db) else []
+    if not wanted:
+        return None
+    out("→ Adding the labels from the Android phone …")
+    ib = work.state["ios_backup"]
+    with iosbackup.Backup(ib["folder"]) as b:
+        if b.get(ib["domain"], labels.LABELS) is None:
+            raise PipelineError("The iPhone backup has no labels file. Open WhatsApp Business once, then try again.")
+        new = b.extract_database(ib["domain"], labels.LABELS, work.convert_dir)
+        with tempfile.TemporaryDirectory(dir=work.root, prefix=TMP_PREFIX) as tmp:
+            old = b.extract_database(ib["domain"], labels.LABELS, tmp)
+            try:
+                added = labels.merge(new, db, wanted)
+                problems = labels.check(new, db, old)
+            except labels.LabelError as e:
+                raise PipelineError(f"{e}. The iPhone was not changed.") from e
+    if problems:
+        raise PipelineError("The labels did not pass their checks, so they cannot be restored. The iPhone was not "
+                            "changed. " + "; ".join(problems))
+    out(f"  {added['labels']} labels added, {added['assignments']} chats labelled"
+        + (f", {added['unmatched']} without a chat on the iPhone" if added["unmatched"] else ""))
+    if not added["labels"] and not added["assignments"]:
+        return None
+    return {**added, "sha256": files.sha256(new)}
+
+
 def _check_media_jobs(work: Work, jobs: list[dict]) -> None:
     """report.json decides which local files go into the backup, so every entry is checked first."""
     for job in jobs:
@@ -443,22 +528,51 @@ def inject(work: Work, *, backup_folder: str | None = None, out: Log = print) ->
                   mtime=int(os.path.getmtime(job["local_file"])))
             if i % 50 == 0 or i == len(jobs):
                 prog(100.0 * i / len(jobs))
+        if extra := work.state.get("convert", {}).get("labels"):
+            labels_db = work.path("convert", labels.LABELS)
+            if files.sha256(labels_db) != extra["sha256"]:
+                raise PipelineError("The labels changed after they were checked. Run the repair again.")
+            b.put(domain, labels.LABELS, labels_db)
+            for suffix in ("-wal", "-shm"):
+                b.put(domain, labels.LABELS + suffix, empty)
         b.touch_status()
     out("  OK")
     work.save(inject={"backup_folder": folder, "media": len(jobs), "domain": domain, "sha256": files.sha256(db)})
 
 
+def _only_this_app(work: Work) -> str:
+    """A backup with nothing but this WhatsApp's data, made from the checked one. Returns the folder to restore."""
+    inj = work.state["inject"]
+    domain = inj["domain"]
+    root = work.path("ios_part")
+    shutil.rmtree(root, ignore_errors=True)
+    part = os.path.join(root, os.path.basename(inj["backup_folder"]))
+    with iosbackup.Backup(inj["backup_folder"]) as b:
+        n = b.copy_part(part, iosbackup.app_domains(domain))
+    res = validate.check_backup(part, domain)
+    if not res.ok:
+        raise PipelineError("The backup with only WhatsApp in it is incomplete: " + "; ".join(res.errors))
+    out_size = sum(os.path.getsize(os.path.join(d, f)) for d, _s, names in os.walk(part) for f in names)
+    work.save(ios_part={"files": n, "bytes": out_size})
+    return root
+
+
 def ios_restore(work: Work, *, confirm: str, udid: str | None = None, system: bool = False,
-                out: Log = print) -> None:
-    """The only way a converted backup reaches an iPhone."""
+                only_app: bool = False, out: Log = print) -> None:
+    """The only way a converted backup reaches an iPhone. `only_app` sends this WhatsApp's data and nothing else."""
     require_phrase(confirm, RESTORE_PHRASE)
     udid = check_restorable(work, udid=udid, out=out)
     root = work.backup_root
+    if only_app:
+        out("→ Preparing a restore with only WhatsApp in it …")
+        root = _only_this_app(work)
+        out(f"  {work.state['ios_part']['bytes'] / 1e9:.1f} GB; other apps are not part of it")
     out("→ Restoring the modified backup to the iPhone …")
     out("  The phone will reboot. Do NOT unplug it until it shows the lock screen again.")
     device.restore(root, udid=udid, system=system, progress=progress_callback(out, "ios_restore"))
     out("  Restore command finished. Open WhatsApp on the iPhone once it has rebooted.")
-    work.save(ios_restore={"done": True, "system": system})
+    work.save(ios_restore={"done": True, "system": system, "repair": "repaired_chats" in work.state.get("convert", {})})
+    shutil.rmtree(work.path("ios_part"), ignore_errors=True)
 
 
 def clean(work: Work, *, confirm: str) -> int:

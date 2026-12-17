@@ -100,6 +100,18 @@ def media_relative_path(chat_jid: str, filename: str) -> str:
     return f"Message/Media/{chat_jid}/{h[0]}/{h[1]}/{filename}"
 
 
+# Chats WhatsApp would show in the wrong order: the next number is already used, a number is used twice, or a message
+# comes after a newer one (a second of slack, because WhatsApp mixes whole and fractional seconds).
+WRONG_ORDER = """
+    SELECT s.Z_PK FROM ZWACHATSESSION s JOIN (
+        SELECT ZCHATSESSION chat, MAX(ZSORT) top, COUNT(*) - COUNT(DISTINCT ZSORT) twice,
+               SUM(ZMESSAGEDATE < prev - 1) back
+        FROM (SELECT ZCHATSESSION, ZSORT, ZMESSAGEDATE,
+                     LAG(ZMESSAGEDATE) OVER (PARTITION BY ZCHATSESSION ORDER BY ZSORT, Z_PK) prev FROM ZWAMESSAGE)
+        GROUP BY ZCHATSESSION) m ON m.chat = s.Z_PK
+    WHERE COALESCE(s.ZMESSAGECOUNTER, 0) <= m.top OR m.twice > 0 OR COALESCE(m.back, 0) > 0"""
+
+
 @dataclass
 class MediaJob:
     local_file: str
@@ -383,10 +395,7 @@ class Writer:
             rep.messages_written += 1
 
         if count:
-            total = self.conn.execute(
-                "SELECT COUNT(*) FROM ZWAMESSAGE WHERE ZCHATSESSION=?", (spk,)
-            ).fetchone()[0]
-            values = {"ZMESSAGECOUNTER": total}
+            values = {}                     # ZMESSAGECOUNTER follows in renumber_sort
             existing_last = session["ZLASTMESSAGEDATE"] if session else None
             # Only move the "last message" pointer forward: the iPhone may already hold a
             # message newer than all of the Android history.
@@ -394,15 +403,23 @@ class Writer:
                 values.update({"ZLASTMESSAGE": last_pk, "ZLASTMESSAGEDATE": last_date})
                 if not self.conv["lasttext_is_blob"]:
                     values["ZLASTMESSAGETEXT"] = last_text
-            self.update("ZWACHATSESSION", spk, values)
+            if values:
+                self.update("ZWACHATSESSION", spk, values)
 
-    def renumber_sort(self) -> None:
-        """Re-assign ZSORT in chronological order across the whole table, so imported history
-        interleaves correctly with messages that already existed on the iPhone."""
-        rows = self.conn.execute("SELECT Z_PK FROM ZWAMESSAGE ORDER BY ZMESSAGEDATE, Z_PK").fetchall()
-        self.conn.executemany("UPDATE ZWAMESSAGE SET ZSORT=? WHERE Z_PK=?",
-                              [(i, r[0]) for i, r in enumerate(rows, 1)])
-        self._sort = len(rows)
+    def renumber_sort(self) -> int:
+        """Number the messages of every chat whose order is wrong by date, and return how many chats that were.
+
+        ZSORT counts per chat, and WhatsApp gives the next message the chat's ZMESSAGECOUNTER. If that is not above
+        every ZSORT in the chat, new messages show up in the middle of the old ones. Chats that are right stay as they
+        are: WhatsApp leaves gaps in its own numbering."""
+        chats = [r[0] for r in self.conn.execute(WRONG_ORDER)]
+        for spk in chats:
+            rows = self.conn.execute("SELECT Z_PK FROM ZWAMESSAGE WHERE ZCHATSESSION=? ORDER BY ZMESSAGEDATE, Z_PK",
+                                     (spk,)).fetchall()
+            self.conn.executemany("UPDATE ZWAMESSAGE SET ZSORT=? WHERE Z_PK=?",
+                                  [(i, r[0]) for i, r in enumerate(rows, 1)])
+            self.conn.execute("UPDATE ZWACHATSESSION SET ZMESSAGECOUNTER=? WHERE Z_PK=?", (len(rows) + 1, spk))
+        return len(chats)
 
     def _add_member(self, spk: int, jid: str, name: str | None, admin: bool, active: bool) -> int:
         return self.insert("ZWAGROUPMEMBER", "WAGroupMember", {

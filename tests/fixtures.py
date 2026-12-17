@@ -154,7 +154,7 @@ def make_chatstorage(path: str, *, with_existing_alice: bool = True) -> None:
         c.execute("UPDATE Z_PRIMARYKEY SET Z_MAX=1 WHERE Z_NAME IN ('WAChatSession','WAMessage')")
         c.execute(
             "INSERT INTO ZWACHATSESSION (Z_PK, Z_ENT, Z_OPT, ZSESSIONTYPE, ZMESSAGECOUNTER, ZCONTACTJID, ZPARTNERNAME) "
-            "VALUES (1, 3, 1, 0, 1, ?, 'Alice')", (ALICE,)
+            "VALUES (1, 3, 1, 0, 2, ?, 'Alice')", (ALICE,)
         )
         c.execute(
             "INSERT INTO ZWAMESSAGE (Z_PK, Z_ENT, Z_OPT, ZISFROMME, ZMESSAGETYPE, ZSORT, ZCHATSESSION, "
@@ -201,3 +201,40 @@ def make_ios_backup(root: str, chatstorage_src: str) -> str:
     os.makedirs(os.path.join(root, wal_fid[:2]), exist_ok=True)
     open(os.path.join(root, wal_fid[:2], wal_fid), "wb").close()
     return root
+
+
+def add_android_labels(path: str) -> None:
+    """Bob's chat is labelled through his phone number, Alice's twice; the last label is one of WhatsApp's own lists."""
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        DROP TABLE IF EXISTS labels;
+        DROP TABLE IF EXISTS labeled_jid;
+        CREATE TABLE labels (_id INTEGER PRIMARY KEY, type INTEGER NOT NULL DEFAULT 0, label_name TEXT, color_id INTEGER);
+        CREATE TABLE labeled_jid (_id INTEGER PRIMARY KEY, label_id INTEGER, jid_row_id INTEGER);
+        INSERT INTO labels VALUES (1, 0, 'Paid', 4), (2, 0, 'new  Leads', 7), (3, 0, 'Nobody', 2), (9, 1, 'Unread', 0);
+        INSERT INTO labeled_jid VALUES (1, 1, 2), (2, 2, 2), (3, 2, 5), (4, 1, 4), (5, 9, 2);
+    """)
+    conn.commit()
+    conn.close()
+
+
+def make_labels(path: str, uuid: str) -> None:
+    """Labels.sqlite as WhatsApp Business for iOS has it: one label of the user's own, on Alice's chat."""
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE ZWASMBLABEL (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZCOLORID INTEGER,
+            ZISACTIVE INTEGER, ZISIMMUTABLE INTEGER, ZLABELID INTEGER, ZORDERINDEX INTEGER, ZPREDEFINEDID INTEGER,
+            ZTYPE INTEGER, ZMUTEENDTIME TIMESTAMP, ZNAME VARCHAR);
+        CREATE TABLE ZWASMBLABELEDENTITYPROXY (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER,
+            ZENTITYTYPE INTEGER, ZPROXYID INTEGER, ZDATE TIMESTAMP, ZCONTACTJID VARCHAR, ZENTITYKEY VARCHAR);
+        CREATE TABLE Z_1PROXIES (Z_1LABELS INTEGER, Z_2PROXIES INTEGER, PRIMARY KEY (Z_1LABELS, Z_2PROXIES));
+        CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER);
+        INSERT INTO Z_PRIMARYKEY VALUES (1, 'WASMBLabel', 0, 2), (2, 'WASMBLabeledEntityProxy', 0, 1);
+        INSERT INTO ZWASMBLABEL VALUES (1, 1, 1, 0, 1, 0, 1, 0, NULL, 1, NULL, char(0x200e) || 'Unread'),
+                                       (2, 1, 1, 3, 1, 0, 4, 0, 0, 5, NULL, 'New leads');
+        INSERT INTO Z_1PROXIES VALUES (2, 1);
+    """)
+    conn.execute("INSERT INTO ZWASMBLABELEDENTITYPROXY VALUES (1, 2, 1, 1, 1, 748000000.0, ?, ?)",
+                 (ALICE, f"x-coredata://{uuid}/WAChatSession/p1"))
+    conn.commit()
+    conn.close()

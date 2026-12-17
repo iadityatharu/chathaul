@@ -66,6 +66,27 @@ class Harness:
         return out
 
 
+def number_across_chats(db: str) -> None:
+    """Leave an iPhone database the way ChatHaul did before 2026-12-16, with one message received since."""
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE ZWAMESSAGE SET ZSORT=500")
+    conn.execute("INSERT INTO ZWAMESSAGE (Z_PK, Z_ENT, Z_OPT, ZISFROMME, ZMESSAGETYPE, ZSORT, ZCHATSESSION, ZMESSAGEDATE, "
+                 "ZSTANZAID, ZTEXT) VALUES (2, 7, 1, 0, 0, 2, 1, 900000000.0, 'NEW', 'new')")
+    conn.execute("UPDATE ZWACHATSESSION SET ZMESSAGECOUNTER=3")
+    conn.execute("UPDATE Z_PRIMARYKEY SET Z_MAX=2 WHERE Z_NAME='WAMessage'")
+    conn.commit()
+    conn.close()
+
+
+def order_in_backup(folder: str, domain: str, tmp: str) -> list[str]:
+    with iosbackup.Backup(folder) as b:
+        conn = sqlite3.connect(b.extract_chatstorage(tempfile.mkdtemp(dir=tmp), domain=domain))
+    try:
+        return [r[0] for r in conn.execute("SELECT ZSTANZAID FROM ZWAMESSAGE ORDER BY ZCHATSESSION, ZSORT")]
+    finally:
+        conn.close()
+
+
 class ServeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -194,6 +215,23 @@ class ServeTests(unittest.TestCase):
         self.assertFalse(os.path.exists(h.engine.work.msgstore_db))
         final, _ = h.call("state")
         self.assertFalse(any(final["data"]["stages"].values()))
+
+    def test_repair_for_regular_whatsapp_without_an_android_phone(self):
+        self.phones.will_encrypt = False
+        os.remove(self.phones.cs)
+        fixtures.make_chatstorage(self.phones.cs)               # one chat with Alice
+        self.assertEqual(self.h.call("repair")[0]["code"], "pipeline")              # no backup yet
+        self.assertEqual(self.h.call("ios.backup")[0]["type"], "result")
+        self.assertEqual(self.h.call("repair")[0]["data"]["chats"], 0)            # a healthy iPhone
+        self.assertEqual(self.h.call("ios.restore", confirm=pipeline.RESTORE_PHRASE)[0]["type"], "error")
+        number_across_chats(self.phones.cs)
+        self.assertEqual(self.h.call("ios.backup")[0]["type"], "result")
+        self.assertEqual(self.h.call("repair")[0]["data"]["chats"], 1)
+        self.assertEqual(self.h.call("inject")[0]["type"], "result")
+        self.assertEqual(self.h.call("ios.restore", confirm="yes")[0]["code"], "not_confirmed")
+        self.assertEqual(self.h.call("ios.restore", confirm=pipeline.RESTORE_PHRASE)[0]["type"], "result")
+        folder = self.h.engine.work.state["ios_backup"]["folder"]
+        self.assertEqual(order_in_backup(folder, iosbackup.WA_GROUP_DOMAIN, self.tmp.name), ["K101", "NEW"])
 
     def test_nothing_destructive_without_the_phrase(self):
         self.phones.will_encrypt = False
@@ -403,6 +441,20 @@ class BusinessServeTests(unittest.TestCase):
         self.assertTrue(self.ok("state")["stages"]["ios_restore"])
         self.ok("ios.rollback", confirm=pipeline.ROLLBACK_PHRASE)
         self.assertEqual(len(self.iphone.restored), 2)
+
+    def test_repair_without_an_android_phone(self):
+        number_across_chats(self.iphone.cs)
+        self.ok("ios.backup")
+        self.assertEqual(self.ok("repair")["chats"], 1)
+        self.assertEqual(self.iphone.restored, [])
+        self.assertEqual(self.h.call("ios.restore")[0]["code"], "not_confirmed")
+        self.h.engine.work.state["ios_backup"]["taken"] -= 7 * 3600
+        self.assertEqual(self.h.call("repair")[0]["code"], "backup_too_old")
+        self.h.engine.work.state["ios_backup"]["taken"] += 7 * 3600
+        self.ok("ios.restore", confirm=pipeline.RESTORE_PHRASE)
+        self.assertEqual(len(self.iphone.restored), 1)
+        folder = self.h.engine.work.state["ios_backup"]["folder"]
+        self.assertEqual(order_in_backup(folder, business.DOMAIN, self.tmp.name), ["K101", "NEW"])
 
     def test_nothing_reaches_the_iphone_without_the_phrase_or_the_checks(self):
         self.ready()

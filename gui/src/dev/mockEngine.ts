@@ -21,6 +21,9 @@
  *   iphone-encrypted      iPhone connected, backup encryption on
  *   iphone-big            iPhone uses more space than this computer has free
  *   old-backup            WhatsApp Business only: the iPhone backup is too old to restore
+ *   order-ok              repair: every chat is in the right order already
+ *   repair-ready          repair: one is finished on this computer, not yet on the iPhone
+ *   restore-refused       ios.restore fails with the iPhone's own error
  *   find-my               restore fails because Find My iPhone is on
  *   crash                 the engine exits right after starting
  *
@@ -42,7 +45,7 @@ interface Handlers {
 }
 
 const HEAVY = new Set([
-  "android.fetch", "android.pull_media", "ios.disable_encryption", "ios.backup", "convert",
+  "android.fetch", "android.pull_media", "ios.disable_encryption", "ios.backup", "convert", "repair", "ios.restart",
   "inject", "ios.restore", "ios.rollback", "clean",
 ]);
 const GB = 1e9;
@@ -189,6 +192,7 @@ export function spawnMockEngine(h: Handlers, app: WaApp, params = new URLSearchP
           adb: w.adb,
           iphone_driver: !w.flags.has("no-iphone-driver"),
           stages: { ...w.stages },
+          repair: w.flags.has("repair-ready") ? { chats: 188, labels: 16, labelled: 473, taken: Date.now() / 1000 - 1800 } : null,
           raw: {},
         };
 
@@ -303,6 +307,18 @@ export function spawnMockEngine(h: Handlers, app: WaApp, params = new URLSearchP
         };
       }
 
+      case "repair":
+        log("→ Checking the order of the messages …");
+        await sleep(w.tick * 10);
+        if (app === "business" && !w.flags.has("order-ok")) return { chats: 188, labels: 16, labelled: 473 };
+        return { chats: w.flags.has("order-ok") ? 0 : 188, labels: 0, labelled: 0 };
+
+      case "ios.restart":
+        if (!w.iphone) throw noIphone();
+        log("→ Restarting the iPhone …");
+        await sleep(w.tick * 10);
+        return {};
+
       case "inject":
         if (app === "business") throw new Fail("bad_args", "For WhatsApp Business this is part of ios.restore.");
         log("→ Adding the chats (and any media) to the iPhone backup …");
@@ -321,6 +337,10 @@ export function spawnMockEngine(h: Handlers, app: WaApp, params = new URLSearchP
             "The iPhone refused the restore because Find My iPhone is on.",
             "Nothing on the iPhone has changed. On the iPhone: Settings › your name › Find My › Find My iPhone › off (it asks for your Apple ID password). Then try again."
           );
+        }
+        if (w.flags.has("restore-refused")) {
+          await progress(id, "ios_restore", 3);
+          throw new Fail("iphone_refused", "The iPhone stopped with an error of its own.", "Restart the iPhone, unlock it, and try again. The backup on this computer is still good.");
         }
         await progress(id, "ios_restore", 40, ["  sending files …", "  the iPhone is applying the backup …"]);
         w.stages.ios_restore = true;

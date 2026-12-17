@@ -345,3 +345,26 @@ def load_vcf(path: str) -> dict[str, str]:
                 if digits:
                     out[digits] = name
     return out
+
+
+def load_labels(path: str) -> list[tuple[str, int | None, list[tuple[str, ...]]]]:
+    """The user's own WhatsApp Business labels: (name, colour, chats), each chat as every JID it is known by.
+    WhatsApp's own lists (Unread, Favorites, Groups) have a type other than 0 and are left out."""
+    conn = open_db(path)
+    try:
+        schema = _Schema(conn)
+        if not schema.has("labels") or not schema.has("labeled_jid"):
+            return []
+        lid_map = _load_lid_map(conn, schema)
+        phone_to_lid = {pn: lid for lid, pn in lid_map.items()}
+        chats: dict[int, list[tuple[str, ...]]] = {}
+        for r in conn.execute("SELECT l.label_id AS label, jid.raw_string AS jid FROM labeled_jid l "
+                              "JOIN jid ON jid._id = l.jid_row_id ORDER BY l._id"):
+            jid = r["jid"]
+            other = lid_map.get(jid) or phone_to_lid.get(jid)
+            chats.setdefault(r["label"], []).append((jid, other) if other else (jid,))
+        return [(r["label_name"], r["color_id"], chats.get(r["_id"], [])) for r in conn.execute(
+            f"SELECT _id, label_name, {schema.col('labels', 'color_id')}, {schema.col('labels', 'type', '0')} "
+            "FROM labels ORDER BY _id") if r["label_name"] and not r["type"]]
+    finally:
+        conn.close()

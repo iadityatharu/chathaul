@@ -20,6 +20,7 @@ WhatsApp domains:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import plistlib
@@ -57,6 +58,12 @@ class ManifestEntry:
     relative_path: str
     flags: int
     blob: bytes | None
+
+
+def app_domains(group_domain: str) -> tuple[str, ...]:
+    """Everything a backup holds of one WhatsApp app: the shared container with the chats, and the app's own."""
+    app = group_domain.removeprefix("AppDomainGroup-group.").removesuffix(".shared")
+    return group_domain, f"AppDomainGroup-group.{app}.private", f"AppDomain-{app}"
 
 
 class Backup:
@@ -246,6 +253,35 @@ class Backup:
         if os.path.isfile(p):
             os.remove(p)
         return True
+
+    def extract_database(self, domain: str, name: str, dest_dir: str) -> str:
+        """Copy an SQLite database and, if present, its -wal/-shm siblings."""
+        out = self.extract(domain, name, os.path.join(dest_dir, os.path.basename(name)))
+        for suffix in ("-wal", "-shm"):
+            if self.get(domain, name + suffix):
+                self.extract(domain, name + suffix, out + suffix)
+        return out
+
+    def copy_part(self, dest: str, domains: tuple[str, ...]) -> int:
+        """Write a second backup folder with only `domains` in it. Returns its number of files. This one stays as it
+        is; on APFS the copy takes no extra space. A restore leaves what is not in the backup alone
+        (RemoveItemsNotRestored is off), so the rest of the iPhone should stay as it is (unverified on a phone)."""
+        os.makedirs(dest, mode=0o700)
+        for name in ("Manifest.plist", "Status.plist", "Info.plist"):
+            files.copy_file(os.path.join(self.path, name), os.path.join(dest, name))
+        db = os.path.join(dest, "Manifest.db")
+        with contextlib.closing(sqlite3.connect(db)) as out:
+            self.conn.backup(out)
+            out.execute(f"DELETE FROM Files WHERE domain NOT IN ({','.join('?' * len(domains))})", domains)
+            out.commit()
+            out.execute("VACUUM")
+            rows = [r[0] for r in out.execute("SELECT fileID FROM Files WHERE flags=?", (FLAG_FILE,))]
+        for fid in rows:
+            src = self._own_blob(fid)
+            if os.path.isfile(src):
+                os.makedirs(os.path.join(dest, fid[:2]), mode=0o700, exist_ok=True)
+                files.copy_file(src, os.path.join(dest, fid[:2], fid))
+        return len(rows)
 
     def touch_status(self) -> None:
         """Refresh the Date in Manifest.plist / Status.plist so the device sees a fresh snapshot."""

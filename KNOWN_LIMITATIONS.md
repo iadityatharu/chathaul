@@ -17,6 +17,17 @@
 - Picking the iPhone when an iPad or a second iPhone is plugged in, and finding second copies of WhatsApp (dual apps, work
   profiles): tested with fake phones only.
 
+## Message order in transfers made before 2026-12-16
+
+ChatHaul numbered messages across all chats, while WhatsApp numbers them per chat. New messages then show up among the old
+ones. Transfers made since are numbered per chat, and a conversion with the old numbering is refused. For an iPhone that
+already has the problem: **Repair message order** on the Start screen, or `chathaul business backup-iphone`,
+`repair-order` and `migrate`. It needs a new iPhone backup and one more restore, and keeps the messages received since. That restore contains only
+this WhatsApp's data, so other apps should stay as they are; this has not been confirmed on a phone. If it fails, the
+finished repair can be tried again without a new backup, after **Restart the iPhone**. The rollback copy is always the
+first backup in the work folder, not the newest.
+Tested with made-up data and on a copy of one real database; **not yet restored to an iPhone**.
+
 ## What is carried over
 
 | Data | State |
@@ -31,9 +42,10 @@
 | Replies | Text yes, the link to the quoted message no |
 | Reactions, edit history, polls | No |
 | Deleted messages, system notices, calls, status updates | No |
-| Labels, quick replies, catalogue | No |
+| Labels | Only through **Repair message order**, after the transfer; not yet confirmed on a phone |
+| Quick replies, catalogue | No |
 
-`convert` and `dry-run` print the real numbers. Labels live in Android tables whose iPhone counterpart is unknown.
+`convert` and `dry-run` print the real numbers. Labels you already have on the iPhone stay; one with the same name is reused. Whether added labels reach linked devices, and whether WhatsApp accepts more than 20, is unknown.
 
 ## Media takes more room on the iPhone
 

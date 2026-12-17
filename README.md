@@ -158,7 +158,7 @@ gui/                    Tauri 2 + React desktop app (engine runs as a sidecar)
 start.sh / start.bat    terminal launchers (Python 3.12 + hash-checked packages, no admin)
 build-app.sh            build or dev-run the desktop app
 start-ui.sh             macOS: build the desktop app if needed, then open it
-tests/                  synthetic fixtures + 130 tests, no devices required
+tests/                  synthetic fixtures + 140 tests, no devices required
 DESIGN.md               architecture, schema mapping, risks, roadmap
 ```
 

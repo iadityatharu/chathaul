@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from ..model import Archive, MsgKind
 from . import backup as iosbackup
-from .chatstorage import IOS_TYPE, to_cocoa
+from .chatstorage import IOS_TYPE, WRONG_ORDER, to_cocoa
 
 # What the writer cannot work without.
 REQUIRED: dict[str, set[str]] = {
@@ -187,6 +187,8 @@ def check_structure(db: str) -> Result:
             n = conn.execute(f"SELECT COUNT(*) FROM {table} x LEFT JOIN {target} y ON y.Z_PK = x.{col} "
                              f"WHERE x.{col} IS NOT NULL AND y.Z_PK IS NULL").fetchone()[0]
             res.expect_zero(f"dangling_{table}.{col}".lower(), n, f"{table}.{col} link(s) point to a missing row")
+        res.expect_zero("chats_in_wrong_order", len(conn.execute(WRONG_ORDER).fetchall()),
+                        "chat(s) would show new messages in the wrong place")
         return res
     finally:
         conn.close()

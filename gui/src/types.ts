@@ -88,6 +88,13 @@ export interface Stages {
 }
 /** Which WhatsApp is being moved; each app has its own engine run and work folder. */
 export type WaApp = "regular" | "business";
+/** labels: new ones; labelled: how often a label was put on a chat (WhatsApp Business only) */
+export interface RepairResult {
+  chats: number;
+  labels: number;
+  labelled: number;
+  taken?: number | null; // when the backup under it was made, seconds since 1970
+}
 export interface EngineState {
   version: string;
   business: boolean;
@@ -97,6 +104,7 @@ export interface EngineState {
   adb: string | null;
   iphone_driver: boolean; // false: this computer has nothing that talks to iPhones (Windows without Apple Devices)
   stages: Stages;
+  repair: RepairResult | null; // a finished repair that is not on the iPhone yet
   raw: Record<string, unknown>;
 }
 export interface AndroidCheck {

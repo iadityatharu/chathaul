@@ -327,6 +327,12 @@ def validate_conversion(work: pipeline.Work, *, out: Log = print) -> bool:
     return ok
 
 
+def repair_order(work: pipeline.Work, *, out: Log = print) -> int:
+    _source_db(work)                        # says what to do when there is no Business backup yet
+    check_backup_age(work)
+    return pipeline.repair_order(work, add_labels=True, out=out)
+
+
 def dry_run(work: pipeline.Work, *, out: Log = print) -> bool:
     """Convert a scratch copy and report. Touches neither phone, nor the iPhone backup, nor earlier results."""
     archive = _archive(work)
@@ -373,7 +379,15 @@ def migrate(work: pipeline.Work, *, udid: str | None = None, max_age_h: float = 
         raise BusinessError("Run `chathaul business validate-conversion` first; it must pass for this exact conversion")
     age_h = check_backup_age(work, max_age_h)
     device_id = pipeline.check_rollback_copy(work, udid=udid, out=out)
+    only_app = "repaired_chats" in work.state.get("convert", {})
     phrase = (ask or confirm)(RESTORE_PHRASE, [
+        "",
+        "This restores WhatsApp Business only, as it was in the backup. Other apps should stay as they are, but:",
+        f"  • WhatsApp Business messages from the last {age_h * 60:.0f} minutes can be lost.",
+        "  • the iPhone restarts and must stay plugged in until the lock screen is back.",
+        "  • Find My iPhone must be off, or the iPhone refuses the restore.",
+        "  • a restore of one app has not been tested on a phone. The full backup is the way back.",
+    ] if only_app else [
         "",
         "This restores a full backup to the iPhone. It is not a factory reset, but:",
         f"  • the whole iPhone goes back to how it was {age_h * 60:.0f} minutes ago. "
@@ -390,7 +404,7 @@ def migrate(work: pipeline.Work, *, udid: str | None = None, max_age_h: float = 
     if not res.ok:
         _show(res, out)
         raise BusinessError("The modified backup is incomplete. Stopped before touching the iPhone.")
-    pipeline.ios_restore(work, confirm=phrase, udid=device_id, out=out)
+    pipeline.ios_restore(work, confirm=phrase, udid=device_id, only_app=only_app, out=out)
     out("Open WhatsApp Business. If anything is wrong, do not tap 'recover': run `chathaul business rollback`.")
 
 
@@ -483,6 +497,7 @@ def add_parser(sub) -> None:
     cmd("backup-iphone", "back up the iPhone into the work folder").add_argument("--udid")
     cmd("convert", "build the new iPhone chat database").add_argument("--no-media", action="store_true")
     cmd("validate-conversion", "prove the converted database is complete")
+    cmd("repair-order", "fix chats that show new messages in the wrong place (needs a new backup-iphone)")
     cmd("dry-run", "convert a scratch copy and report; changes nothing")
     p = cmd("migrate", "restore the converted backup to the iPhone (asks first)")
     p.add_argument("--udid")
@@ -514,6 +529,8 @@ def _run(work: pipeline.Work, args: argparse.Namespace) -> int:
         convert(work, include_media=not args.no_media)
     elif args.sub == "validate-conversion":
         return 0 if validate_conversion(work) else 1
+    elif args.sub == "repair-order":
+        repair_order(work)
     elif args.sub == "dry-run":
         return 0 if dry_run(work) else 1
     elif args.sub == "migrate":

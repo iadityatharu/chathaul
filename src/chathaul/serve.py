@@ -19,6 +19,11 @@ Rules that keep the GUI simple and the user safe:
   * `--app business` moves WhatsApp Business: every step then goes through `business.py` and its checks. `convert`
     also validates, and `ios.restore` also injects (`inject` is refused). `system` and `include_system` are not
     available. A work folder belongs to one app, and an engine for the other app refuses it.
+  * `repair` puts the messages of an earlier transfer back in order, from a fresh `ios.backup`. With `chats`
+    and `labelled` 0 there is nothing to restore; otherwise go on as after `convert` (`inject` unless Business, then
+    `ios.restore`, which then sends only that WhatsApp's data). For Business it also adds the Android phone's labels.
+    `state.repair` is a finished repair that is not on the iPhone yet, so a failed restore needs no new backup.
+  * `ios.restart` restarts the iPhone, which clears a "Restore in Progress" screen left by a failed restore.
   * Every error carries a stable `code` so the GUI can show the right guidance.
 """
 
@@ -28,6 +33,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import threading
@@ -40,9 +46,9 @@ from .ios import backup as iosbackup
 from .ios import device
 from .reporting import Reporter
 
-HEAVY = {"android.fetch", "android.pull_media", "ios.disable_encryption", "ios.backup", "convert",
-         "inject", "ios.restore", "ios.rollback", "clean"}
-IOS_ACTIONS = {"ios.disable_encryption", "ios.backup", "ios.restore", "ios.rollback"}
+HEAVY = {"android.fetch", "android.pull_media", "ios.disable_encryption", "ios.backup", "convert", "repair",
+         "inject", "ios.restore", "ios.rollback", "ios.restart", "clean"}
+IOS_ACTIONS = {"ios.disable_encryption", "ios.backup", "ios.restore", "ios.rollback", "ios.restart"}
 
 
 class RpcError(Exception):
@@ -197,6 +203,9 @@ def classify(exc: BaseException) -> RpcError:
                             "Install WhatsApp on the iPhone, register the same number, send one message, "
                             "then back the iPhone up again.")
         return RpcError("backup", msg)
+    if "the device reported an error" in low:
+        return RpcError("iphone_refused", "The iPhone stopped with an error of its own.",
+                        "Restart the iPhone, unlock it, and try again. The backup on this computer is still good.")
     return RpcError("internal", msg)
 
 
@@ -284,6 +293,8 @@ class Engine:
         self.t.send(payload)
         if err.code == "internal":      # where it happened, without the message, which can quote personal data
             _rpc_log.error("%s at:\n%s", type(exc).__name__, "".join(traceback.format_tb(exc.__traceback__)))
+        if device_says := re.search(r"MBErrorDomain/\d+|'ErrorCode': \d+", str(exc)):   # the iPhone's own number for it
+            _rpc_log.error("the iPhone answered %s", device_says[0])
         _rpc_log.info("\u2192 %s error %s", rid, err.code)     # code only: messages can name devices
 
     # ---------------------------------------------------------------- cheap queries
@@ -325,6 +336,7 @@ class Engine:
                 "inject": bool(st.get("inject")),
                 "ios_restore": bool(st.get("ios_restore")),
             },
+            "repair": pipeline.finished_repair(w),
             "raw": st,
         }
 
@@ -499,6 +511,15 @@ class Engine:
         d["media"] = media
         return d
 
+    def cmd_repair(self, rep: Reporter) -> dict:
+        (business if self.business else pipeline).repair_order(self.work, out=rep)
+        return pipeline.finished_repair(self.work) or {"chats": 0, "labels": 0, "labelled": 0}
+
+    def cmd_ios_restart(self, rep: Reporter) -> dict:
+        rep("→ Restarting the iPhone …")
+        device.restart()
+        return {}
+
     def cmd_inject(self, rep: Reporter) -> dict:
         if self.business:
             raise RpcError("bad_args", "For WhatsApp Business this is part of ios.restore.")
@@ -511,7 +532,8 @@ class Engine:
             pipeline.require_phrase(confirm, pipeline.RESTORE_PHRASE)
             business.migrate(self.work, ask=lambda *_: confirm, out=rep)
             return {"system": False}
-        pipeline.ios_restore(self.work, confirm=confirm, system=system, out=rep)
+        only_app = "repaired_chats" in self.work.state.get("convert", {})
+        pipeline.ios_restore(self.work, confirm=confirm, system=system, only_app=only_app, out=rep)
         return {"system": system}
 
     @staticmethod

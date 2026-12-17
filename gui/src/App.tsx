@@ -5,6 +5,7 @@ import { AppProvider, useApp } from "./store";
 import { AndroidStep } from "./steps/Android";
 import { DoneStep } from "./steps/Done";
 import { IPhoneStep } from "./steps/IPhone";
+import { RepairStep } from "./steps/Repair";
 import { StartStep } from "./steps/Start";
 import { TransferStep } from "./steps/Transfer";
 
@@ -59,6 +60,7 @@ function Router() {
   return (
     <Shell step={step}>
       {step === "start" && <StartStep onNext={setStep} />}
+      {step === "repair" && <RepairStep onExit={() => setStep("start")} />}
       {step === "android" && <AndroidStep onNext={() => setStep("iphone")} />}
       {step === "iphone" && <IPhoneStep onNext={() => setStep("transfer")} />}
       {step === "transfer" && (

@@ -137,6 +137,9 @@ export function StartStep({ onNext }: { onNext: (step: StepId) => void }) {
             Begin
           </Button>
         )}
+        <Button kind="quiet" onClick={() => onNext("repair")} disabled={!state || driverMissing || !!activity}>
+          Repair message order
+        </Button>
       </div>
     </article>
   );

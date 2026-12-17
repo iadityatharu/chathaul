@@ -81,6 +81,19 @@ What you'll see:
 
 After the reboot, open WhatsApp on the iPhone. Group chats appear straight away. Individual chats sometimes appear in the list only after the next message is exchanged with that person; the history is there.
 
+## New messages show up among the old ones
+
+This happens on iPhones that got their chats from a ChatHaul made before 16 December 2026. Nothing is missing; the messages
+are only in the wrong place.
+
+1. Turn off Find My iPhone, plug the iPhone in, and open ChatHaul.
+2. On Start choose WhatsApp or WhatsApp Business, then **Repair message order**. The Android phone is not needed.
+3. ChatHaul backs up the iPhone, puts every chat in order and asks before it restores. If nothing is wrong it stops there.
+   For WhatsApp Business it also adds the labels from the Android phone, if ChatHaul still has that phone's chats.
+4. If the restore fails and the iPhone stays on "Restore in Progress", click **Restart the iPhone**, unlock it, and try again.
+
+WhatsApp messages that arrive after the backup starts can be lost, so pick a quiet time.
+
 ## If something goes wrong
 
 * `No .crypt15 backup on the phone` — you skipped 1.1/1.2. End-to-end encrypted backup must be on **and** a backup written afterwards.
