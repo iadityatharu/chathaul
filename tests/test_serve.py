@@ -105,6 +105,8 @@ class ServeTests(unittest.TestCase):
             mock.patch.object(device, "disable_encryption", self.phones.disable_encryption),
             mock.patch.object(device, "backup", self.phones.backup),
             mock.patch.object(device, "restore", self.phones.restore),
+            # the fake iPhone holds 28 GB: the results must not depend on this computer's free space
+            mock.patch.object(serve.shutil, "disk_usage", return_value=mock.Mock(free=10**12)),
         ]
         for p in self.patches:
             p.start()

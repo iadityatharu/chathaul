@@ -23,10 +23,11 @@ ChatHaul numbered messages across all chats, while WhatsApp numbers them per cha
 ones. Transfers made since are numbered per chat, and a conversion with the old numbering is refused. For an iPhone that
 already has the problem: **Repair message order** on the Start screen, or `chathaul business backup-iphone`,
 `repair-order` and `migrate`. It needs a new iPhone backup and one more restore, and keeps the messages received since. That restore contains only
-this WhatsApp's data, so other apps should stay as they are; this has not been confirmed on a phone. If it fails, the
+this WhatsApp's data, so the rest of the iPhone is left as it is (its Photos library was not in that restore). If it fails, the
 finished repair can be tried again without a new backup, after **Restart the iPhone**. The rollback copy is always the
 first backup in the work folder, not the newest.
-Tested with made-up data and on a copy of one real database; **not yet restored to an iPhone**.
+Done once on a real iPhone, 2026-12-18 (WhatsApp Business, iOS 27.2.1): all 41,217 messages kept, every chat in date
+order afterwards, and the owner found WhatsApp Business correct. Plain WhatsApp: tested with made-up data only.
 
 ## What is carried over
 
@@ -42,10 +43,10 @@ Tested with made-up data and on a copy of one real database; **not yet restored 
 | Replies | Text yes, the link to the quoted message no |
 | Reactions, edit history, polls | No |
 | Deleted messages, system notices, calls, status updates | No |
-| Labels | Only through **Repair message order**, after the transfer; not yet confirmed on a phone |
+| Labels | Only through **Repair message order**, after the transfer; worked once on an iPhone (2026-12-18) |
 | Quick replies, catalogue | No |
 
-`convert` and `dry-run` print the real numbers. Labels you already have on the iPhone stay; one with the same name is reused. Whether added labels reach linked devices, and whether WhatsApp accepts more than 20, is unknown.
+`convert` and `dry-run` print the real numbers. Labels you already have on the iPhone stay; one with the same name is reused. On one iPhone 19 labels with 475 chats were added, 24 labels in all, and WhatsApp showed them. Whether they reach linked devices is unknown.
 
 ## Media takes more room on the iPhone
 

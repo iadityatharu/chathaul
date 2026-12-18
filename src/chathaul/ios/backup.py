@@ -265,7 +265,9 @@ class Backup:
     def copy_part(self, dest: str, domains: tuple[str, ...]) -> int:
         """Write a second backup folder with only `domains` in it. Returns its number of files. This one stays as it
         is; on APFS the copy takes no extra space. A restore leaves what is not in the backup alone
-        (RemoveItemsNotRestored is off), so the rest of the iPhone should stay as it is (unverified on a phone)."""
+        (RemoveItemsNotRestored is off), so the rest of the iPhone stays as it is. Used for one real repair,
+        2026-12-18 (WhatsApp Business, 8,184 files, 12 GB), after which WhatsApp Business was correct; other apps
+        were not checked one by one."""
         os.makedirs(dest, mode=0o700)
         for name in ("Manifest.plist", "Status.plist", "Info.plist"):
             files.copy_file(os.path.join(self.path, name), os.path.join(dest, name))

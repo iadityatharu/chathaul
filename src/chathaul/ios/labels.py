@@ -1,7 +1,7 @@
 """Writes WhatsApp Business chat labels into the iPhone's Labels.sqlite (Core Data, like ChatStorage.sqlite).
 
-Read from the owner's iPhone (WhatsApp Business 26.48, 97 labelled chats), 2026-12-16; whether WhatsApp accepts rows we
-add, and whether they reach linked devices, is unverified:
+Read from the owner's iPhone (WhatsApp Business 26.48, 97 labelled chats), 2026-12-16. Rows written this way were
+accepted on that iPhone, 2026-12-18 (24 labels, 574 labelled chats); whether they reach linked devices is unverified:
 * ZWASMBLABEL: one row per label. The user's own have ZTYPE 5, WhatsApp's lists (Unread, Groups, Favorites) 1 to 3.
 * ZWASMBLABELEDENTITYPROXY: one row per labelled chat. ZENTITYKEY is the chat's Core Data URI,
   x-coredata://<Z_UUID of ChatStorage.sqlite>/WAChatSession/p<Z_PK>, ZCONTACTJID its ZCONTACTJID, ZPROXYID = Z_PK.
